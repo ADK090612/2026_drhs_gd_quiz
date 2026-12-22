@@ -33,7 +33,5 @@ export const photos = sqliteTable("photos", {
 
 // Only kiosk browser identifiers and heartbeat times. Assignment lives in quiz.missions.
 export const stations = sqliteTable("stations", {
-  id: text().primaryKey(), seen: integer().notNull()
+  id: text().primaryKey(), seen: integer().notNull(), kind: text().notNull().default("kiosk")
 }, t => [index("station_seen").on(t.seen)]);
-
-

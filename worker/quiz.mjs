@@ -221,11 +221,11 @@ export async function handleQuiz(request,env) {
           info.kioskTotal=questions.length;
           info.station=station;
           if(origin && !account){
-            const known=await one("SELECT seen FROM stations WHERE id=?",station);
+            const known=await one("SELECT seen,kind FROM stations WHERE id=?",station);
             if(!known)await limit("stations",100,60000);
-            if(!known||now-known.seen>=14000){
+            if(!known||(known.kind!=="admin"&&now-known.seen>=14000)){
               await run("INSERT INTO stations(id,seen) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET seen=excluded.seen",station,now);
-              if(!known)await run("DELETE FROM stations WHERE seen<?",now-24*hour);
+              if(!known)await run("DELETE FROM stations WHERE kind='kiosk' AND seen<?",now-24*hour);
             }
           }
           if(display)info.exhibit={...publicExhibit(display,index),tag:display.required?display.tag:undefined};
@@ -358,14 +358,30 @@ export async function handleQuiz(request,env) {
       check(row,"참가번호 또는 측정 기준과 기록이 바뀌었습니다. 다시 조회하세요.",409);
       return reply({ok:true});
     }
+    const self=isPhoto(b.deviceKey)?(await digest(b.deviceKey)).slice(0,12).toUpperCase():null;
     if(action==="stations"){
       const q=await current(),missions=JSON.parse(q.missions);
-      const rows=await many("SELECT id,seen FROM stations WHERE seen>=? ORDER BY seen DESC LIMIT 300",now-24*hour);
+      const rows=await many("SELECT id,seen FROM stations WHERE kind='kiosk' AND seen>=? ORDER BY seen DESC LIMIT 300",now-24*hour);
       const all=new Map(rows.map(r=>[r.id,r]));
       missions.forEach((m,index)=>{
         for(const id of m.stations)all.set(id,{id,seen:all.get(id)?.seen??null,index});
       });
-      return reply({modified:q.modified,now,rows:[...all.values()],missions:missions.map(publicExhibit)});
+      const currentKind=self?(await one("SELECT kind FROM stations WHERE id=?",self))?.kind:null;
+      return reply({currentKind,modified:q.modified,now,rows:[...all.values()],missions:missions.map(publicExhibit)});
+    }
+    if(action==="resetStations"){
+      requireRole("master");
+      const q=await current(),missions=JSON.parse(q.missions);
+      check(b.scope==="all"||b.scope==="unassigned");
+      check(b.modified===q.modified,"기기 배정이 바뀌었습니다. 새로고침하세요.",409);
+      if(b.scope==="all")for(const m of missions)m.stations=[];
+      const keep=JSON.stringify(missions.flatMap(m=>m.stations));
+      const [,result]=await db.batch([
+        sql("DELETE FROM stations WHERE kind='kiosk' AND id NOT IN (SELECT value FROM json_each(?)) AND (SELECT modified FROM quiz WHERE id=1)=?",keep,b.modified),
+        sql("UPDATE quiz SET missions=?,modified=?,editor=? WHERE id=1 AND modified=? RETURNING modified",JSON.stringify(missions),Math.max(q.modified+1,now),account.username,b.modified)
+      ]);
+      check(result.results[0],"기기 배정이 바뀌었습니다. 새로고침하세요.",409);
+      return reply({ok:true});
     }
     if(action==="assign"){
       const q=await current(),missions=JSON.parse(q.missions);
@@ -375,13 +391,17 @@ export async function handleQuiz(request,env) {
       const seen=new Set();
       for(const {id,index} of b.changes){
         check(typeof id==="string"&&/^[A-F0-9]{12}$/.test(id)&&!seen.has(id),"기기 번호를 확인하세요.");
-        check(Number.isInteger(index)&&index>=-1&&index<missions.length);
+        check(Number.isInteger(index)&&index>=(id===self?-2:-1)&&index<missions.length);
         seen.add(id);
         for(const m of missions)m.stations=m.stations.filter(x=>x!==id);
-        if(index!==-1)missions[index].stations.push(id);
+        if(index>=0)missions[index].stations.push(id);
       }
       const valid=validateMissions(missions,missions);
-      const saved=await one("UPDATE quiz SET missions=?,editor=?,modified=? WHERE id=1 AND modified=? RETURNING modified",JSON.stringify(valid),account.username,Math.max(q.modified+1,now),q.modified);
+      const statements=[];
+      const own=b.changes.find(x=>x.id===self);
+      if(own)statements.push(sql("INSERT INTO stations(id,seen,kind) SELECT ?,?,? WHERE (SELECT modified FROM quiz WHERE id=1)=? ON CONFLICT(id) DO UPDATE SET seen=excluded.seen,kind=excluded.kind",self,now,own.index===-2?"admin":"kiosk",b.modified));
+      statements.push(sql("UPDATE quiz SET missions=?,editor=?,modified=? WHERE id=1 AND modified=? RETURNING modified",JSON.stringify(valid),account.username,Math.max(q.modified+1,now),q.modified));
+      const saved=(await db.batch(statements)).at(-1).results[0];
       check(saved,conflict,409);
       return reply(saved);
     }
@@ -490,13 +510,3 @@ export async function handleQuiz(request,env) {
     return reply({error:"서버 처리 중 오류가 발생했습니다. 다시 시도해 주세요."},500);
   }
 }
-
-
-
-
-
-
-
-
-
-

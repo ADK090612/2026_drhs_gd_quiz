@@ -18,7 +18,7 @@ export async function manage(ctx){
     tabs.forEach(([key])=>$("#tab-"+key)?.classList.toggle("selected",key===tab));
     content.innerHTML="<p>불러오는 중입니다.</p>";
     try{
-      const data=await staff(next,{page});
+      const data=await staff(next,next==="stations"?{deviceKey:ctx.deviceKey}:{page});
       if(seq!==n||!content.isConnected)return;
       if(tab==="quiz"){quiz=data;editor()}
       else if(tab==="stations")devices(data);
@@ -35,12 +35,21 @@ export async function manage(ctx){
     if(dirty)confirmAction("편집을 취소할까요?","아직 적용하지 않은 변경 사항은 사라집니다.","편집 취소",go);
     else go();
   });
-  function devices({rows,missions,modified,now}){
+  function devices({rows,missions,modified,now,currentKind}){
+    const own=rows.find(r=>r.id===station);
+    const initial=own?.index??(currentKind==="admin"?-2:-1);
+    rows=rows.filter(r=>r.id!==station);
     const online=r=>r.seen&&now-r.seen<=65000;
     rows.sort((a,b)=>Number(!!online(b))-Number(!!online(a))||a.id.localeCompare(b.id));
     content.innerHTML=`<form id="devices" class="panel">
-      <div class="bar"><h3>키오스크 ${rows.length}대</h3>${button("refresh","새로고침")}</div>
-      <p class="minor">최근 24시간 동안 접속했거나 미션이 지정된 기기입니다. 이 기기 번호는 ${esc(station)}입니다.</p>
+      <div class="bar"><h3>현재 기기 설정</h3>${button("refresh","새로고침")}</div>
+      <div class="stationRow record"><div><strong>${esc(station)}</strong><small>이 브라우저</small></div>
+      <select id="thisStation" aria-label="현재 기기 용도"><option value="-2">관리자용 · 목록에서 제외</option>
+      <option value="-1">공용 키오스크 · 미배정</option>
+      ${missions.map((m,i)=>`<option value="${i}">${i+1}. ${esc(m.title)} 키오스크</option>`).join("")}</select></div>
+      <div class="bar"><p class="minor">관리 권한은 로그인한 계정에 따릅니다.</p>${button("switchScreen","저장 후 키오스크 열기")}</div>
+      <div class="bar add"><h3>다른 키오스크 ${rows.length}대</h3>${master?button("clearList","목록 초기화","danger"):""}</div>
+      <p class="minor">최근 24시간 동안 접속했거나 미션이 지정된 기기입니다.</p>
       ${rows.length?"":'<p class="record">키오스크에서 첫 화면을 열고 새로고침하세요.</p>'}
       ${rows.map((r,i)=>`<div class="record stationRow">
         <div><strong>${esc(r.id)}</strong>${r.id===station?" · 이 기기":""}
@@ -48,20 +57,39 @@ export async function manage(ctx){
         <select aria-label="${esc(r.id)} 미션" id="assign-${i}"><option value="-1">미배정</option>
         ${missions.map((m,n)=>`<option value="${n}" ${r.index===n?"selected":""}>${n+1}. ${esc(m.required?m.label:m.title+" · 전시")}</option>`).join("")}</select>
       </div>`).join("")}
-      <div class="save bar"><p role="alert"></p><button type="submit" class="primary" ${rows.length?"":"disabled"}>배정 저장</button></div>
+      <div class="save bar"><p role="alert"></p><button type="submit" class="primary">설정 및 배정 저장</button></div>
     </form>`;
     const form=$("#devices");
     set("refresh",()=>$("#tab-stations").click());
+    const current=$("#thisStation");
+    current.value=String(initial);
+    current.onchange=()=>{$("#switchScreen").hidden=current.value==="-2"};
+    current.onchange();
+    set("clearList",()=>{
+      if(dirty)return notice("변경 사항을 먼저 저장하거나 새로고침하세요.");
+      modal("기기 목록 초기화",`<p>접속 중인 키오스크는 다시 표시됩니다. 관리자 계정과 전시물, QR, 참가 기록은 유지됩니다.</p>
+        ${button("cleanUnused","미배정 기기만 정리","wide")}${button("cleanAll","모든 기기 배정 해제 및 목록 초기화","wide danger")}`);
+      const clear=scope=>confirmAction(scope==="all"?"모든 키오스크 배정을 해제할까요?":"미배정 기기를 정리할까요?",
+        scope==="all"?"현재 기기를 포함한 모든 키오스크를 다시 배정해야 합니다.":"전시물이 배정된 기기는 유지됩니다.","초기화",async()=>{
+          await staff("resetStations",{scope,modified});
+          if(form.isConnected){await load();notice("기기 목록을 초기화했습니다.")}
+        });
+      set("cleanUnused",()=>clear("unassigned"));set("cleanAll",()=>clear("all"));
+    });
     form.onchange=()=>{dirty=true};
-    submit(form,async()=>{
+    set("switchScreen",()=>confirmAction("키오스크를 열까요?","변경 사항을 저장하고 이 기기의 관리자 계정에서 로그아웃합니다.","저장 후 열기",()=>save(true)));
+    submit(form,()=>save(false));
+    async function save(open){
       const changes=rows.map((r,i)=>({id:r.id,index:Number($("#assign-"+i).value)})).filter((x,i)=>x.index!==(rows[i].index??-1));
-      if(!changes.length)return notice("변경된 배정이 없습니다.");
+      if(Number(current.value)!==initial||(!own&&!currentKind))changes.push({id:station,index:Number(current.value)});
+      if(!changes.length)return open?ctx.logout():notice("변경된 배정이 없습니다.");
       form.inert=true;
       try{
-        await staff("assign",{changes,modified});
+        await staff("assign",{changes,modified,deviceKey:ctx.deviceKey});
+        if(open)return await ctx.logout();
         if(form.isConnected){dirty=false;notice("기기 배정을 저장했습니다.");await load()}
       }finally{form.inert=false}
-    });
+    }
   }
   function editor(){
     const q=quiz;
@@ -75,7 +103,7 @@ export async function manage(ctx){
       ${button("setMode","측정 기준 저장","add")}</section>`:""}
       <section class="panel exhibitions"><div class="bar"><h3>전시물과 미션</h3>${button("newExhibit",icon("plus")+"전시물 추가")}</div>
       <p class="minor">이 기기 번호 · <b>${esc(station)}</b></p><div class="tools add"><button type="button" id="previewPlan">배치도 미리보기</button></div><div id="exhibits"></div></section>
-      <div id="items"></div><div class="actions">${button("newShort",icon("plus")+"단답형 추가") + button("newChoice",icon("plus")+"객관식 추가")}</div>
+      <h3>공통 퀴즈</h3><p class="minor">모든 미션을 완료한 뒤 출제합니다.</p><div id="items"></div><div class="actions">${button("newShort",icon("plus")+"단답형 추가") + button("newChoice",icon("plus")+"객관식 추가")}</div>
       <div class="bar save"><span id="counter"></span><p role="alert"></p><div class="tools">${button("reload","새로고침")}<button class="primary" type="submit">퀴즈 적용</button></div></div></form>`;
     const form=$("#editQuiz");
     if(master){
@@ -135,8 +163,33 @@ export async function manage(ctx){
         <div class="tools add">${button("pair-"+i,"이 기기 연결")}</div>
         <label class="check"><input type="checkbox" id="ex-required-${i}" ${m.required?"checked":""}>휴대폰 필수 미션</label>
         <label id="missionName-${i}" ${m.required?"":"hidden"}>미션 이름<input id="ex-label-${i}" maxlength="100" placeholder="예) 로봇팔 전시물 방문하기" value="${esc(m.label)}"></label>
+        <section class="slideGroup" id="quizGroup-${i}">
+          <div class="bar"><h3 id="groupTitle-${i}">전시 퀴즈</h3>
+          <div class="tools">${button("shortHere-"+i,"단답형 추가")}${button("choiceHere-"+i,"객관식 추가")}${button("linkHere-"+i,"기존 문제 연결")}</div></div>
+          <div id="linked-${i}" class="linkedQuestions add"></div>
+        </section>
       </article>`).join("");
       entries.forEach((m,i)=>{
+        const attach=fn=>{
+          if(m.required)return fn();
+          confirmAction("필수 미션으로 전환할까요?","휴대폰에서 QR을 스캔한 뒤 이 전시물의 문제를 풀게 됩니다.","전환하고 연결",()=>{
+            m.required=true;$("#ex-required-"+i).checked=true;$("#missionName-"+i).hidden=false;
+            modified();refreshOptions();fn();
+          });
+        };
+        set("shortHere-"+i,()=>attach(()=>add("short",i)));
+        set("choiceHere-"+i,()=>attach(()=>add("choice",i)));
+        set("linkHere-"+i,()=>{
+          const options=q.questions.map((x,j)=>x.mission===i?"":`<option value="${j}">${j+1}. [${esc(entries[x.mission]?.title||"공통")}] ${esc(x.prompt||"새 문항")}</option>`).join("");
+          if(!options)return notice("연결할 다른 문제가 없습니다.");
+          modal("기존 문제 연결",`<label>${esc(m.title||"새 전시물")}에 연결할 문제<select id="reuseQuestion">${options}</select></label>
+          <p>선택한 문항이 기존 출제 위치에서 이 전시물로 이동합니다.</p>
+          <button class="primary wide" id="connectQuestion">연결하기</button>`);
+          set("connectQuestion",()=>{
+            const j=Number($("#reuseQuestion").value);dialog.close();
+            attach(()=>{q.questions[j].mission=i;modified();render(j)});
+          });
+        });
         m.slides??=[];
         renderSlides(m,i);
         const picker=$("#slideInput-"+i);
@@ -184,6 +237,7 @@ export async function manage(ctx){
           }catch(error){dialog.close();notice(error.message)}
         });
       });
+      if($("#items").dataset.ready)render();
     }
     renderExhibits();
     set("previewPlan",()=>{
@@ -197,6 +251,8 @@ export async function manage(ctx){
     });
     const list=$("#items");
     function render(focus=-1){
+      list.dataset.ready="true";
+      for(const box of form.querySelectorAll(".linkedQuestions"))box.replaceChildren();
       list.innerHTML=q.questions.map((x,i)=>`<section class="panel" id="item-${i}">
         <div class="bar"><h3>${i+1}번 문항</h3><div class="tools">
           ${i?button("up-"+i,"위로"):""}${i<q.questions.length-1?button("down-"+i,"아래로"):""}
@@ -219,7 +275,10 @@ export async function manage(ctx){
       </section>`).join("");
       q.questions.forEach((x,i)=>{
         const item=$("#item-"+i),picker=$("#file-"+i);
-        $("#mission-"+i).onchange=e=>x.mission=e.target.value===""?undefined:Number(e.target.value);
+        if(x.mission!=null)$("#linked-"+x.mission).append(item);
+        $("#mission-"+i).onchange=e=>{
+          x.mission=e.target.value===""?undefined:Number(e.target.value);modified();render(i)
+        };
         set("pick-"+i,()=>picker.click());
         set("clear-"+i,()=>{delete x.image;delete x.alt;render();modified()});
         if(x.image)$("#alt-"+i).oninput=e=>{x.alt=e.target.value};
@@ -251,15 +310,21 @@ export async function manage(ctx){
           });
           set("more-"+i,()=>{x.options.push("");render();modified();$("#opt-"+i+"-"+(x.options.length-1)).focus()});
         }
-        const move=j=>{[q.questions[i],q.questions[j]]=[q.questions[j],q.questions[i]];render(j);modified()};
+        const siblings=q.questions.map((other,j)=>other.mission===x.mission?j:-1).filter(j=>j>=0);
+        const pos=siblings.indexOf(i);
+        if($("#up-"+i))$("#up-"+i).hidden=pos===0;
+        if($("#down-"+i))$("#down-"+i).hidden=pos===siblings.length-1;
+        const move=target=>{const j=siblings[pos+target-i];[q.questions[i],q.questions[j]]=[q.questions[j],q.questions[i]];render(j);modified()};
         set("up-"+i,()=>move(i-1));set("down-"+i,()=>move(i+1));
         set("del-"+i,()=>confirmAction("문항을 삭제할까요?",(i+1)+"번 문항은 퀴즈 적용 후부터 제외됩니다.","문항 삭제",()=>{q.questions.splice(i,1);render();modified()}));
       });
+      entries.forEach((_,n)=>$("#groupTitle-"+n).textContent="전시 퀴즈 · "+$("#linked-"+n).childElementCount+"문항");
       if(focus>=0)$("#item-"+focus).scrollIntoView({block:"center"});
     }
-    function add(type){
+    function add(type,mission){
       if(q.questions.length>=40)return notice("문항은 최대 40개까지 추가할 수 있습니다.");
       q.questions.push(type==="short"?{type,prompt:"",keys:[""]}:{type,prompt:"",options:["","","",""],key:0});
+      q.questions.at(-1).mission=mission;
       render(q.questions.length-1);modified();$("#prompt-"+(q.questions.length-1)).focus();
     }
     render();set("newShort",()=>add("short"));set("newChoice",()=>add("choice"));
@@ -439,10 +504,3 @@ function scanBadge({modal,dialog,staff,esc,$,set,submit,icon},date){
     }catch{status.textContent="QR 사진을 확인하세요."}finally{file.value=""}
   };
 }
-
-
-
-
-
-
-

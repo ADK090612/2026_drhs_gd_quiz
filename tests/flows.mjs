@@ -187,6 +187,22 @@ const record=await ops("lookup",{id:wait.visitor},admin);
 assert.equal(record.flightTime,345);assert.equal(record.flightDistance,650);
 assert.equal((await mobileStep("resume")).flightDistance,650);
 console.log("PASS flight roles, unit switching and persisted results");
+const settings=()=>ops("stations",{deviceKey},master);
+const saveSelf=async index=>ops("assign",{deviceKey,changes:[{id:station,index}],modified:(await settings()).modified},master);
+const clear=async scope=>ops("resetStations",{scope,modified:(await settings()).modified},master);
+await saveSelf(-2);
+assert.equal((await settings()).currentKind,"admin");
+await play("info",{deviceKey});
+assert.ok(!(await settings()).rows.some(r=>r.id===station));
+await saveSelf(0);
+await ops("resetStations",{scope:"all"},admin,403);
+await clear("unassigned");
+assert.equal((await settings()).rows.find(r=>r.id===station).index,0);
+await clear("all");
+assert.equal((await settings()).rows.length,0);
+assert.equal((await play("info",{deviceKey})).exhibit,undefined);
+assert.equal((await ops("lookup",{id:wait.visitor},master)).flightTime,345);
+console.log("PASS current device mode and selective reset with records retained");
 await ops("revoke",{username:"operator"},master);assert.equal((await ops("session",{},kiosk)).account,null);
 await ops("reset",{username:"admin",password:crypto.randomUUID()},master);
 await ops("records",{},admin,401);
@@ -195,10 +211,3 @@ await ops("reset",{username:"ADK",current:env.MASTER_PASSWORD,password},master);
 await ops("login",{username:"ADK",password:env.MASTER_PASSWORD},"",401);
 assert.ok(await login("ADK",password));
 console.log("PASS session revocation, password rotation, deletion");
-
-
-
-
-
-
-

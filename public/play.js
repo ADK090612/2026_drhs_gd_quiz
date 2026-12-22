@@ -180,9 +180,9 @@ async function home(){
       }
     }
     if(account&&account.role!=="kiosk"){
-      const {manage}=await import("./manage.js?v=6");
+      const {manage}=await import("./manage.js?v=9");
       if(id!==version)return;
-      return await manage({staff,account,draw,main,submit,notice,modal,dialog,confirmAction,$,set,esc,icon,roles,home,station:info.station});
+      return await manage({staff,account,draw,main,submit,notice,modal,dialog,confirmAction,$,set,esc,icon,roles,home,deviceKey,logout,station:info.station});
     }
     const disabled=quiz.enabled?"":"disabled";
     const exhibit=info.exhibit,canPlay=info.kioskTotal>0;
@@ -198,8 +198,8 @@ async function home(){
         </div>`}
     </section><div class="choices">
       ${phone?`<button class="primary" id="begin" ${disabled}>미션 시작하기</button>`:
-      `${canPlay?`<button class="primary" id="begin" ${disabled}>${icon("kiosk")}키오스크로 풀기</button>`:""}
-      <button class="${canPlay?"secondary":"primary"}" id="mobile" ${disabled}>${icon("phone")}미션 및 선물 받기</button>`}
+      `<button class="primary" id="mobile" ${disabled}>${icon("phone")}미션 및 선물 받기</button>
+      ${canPlay?`<button class="secondary" id="begin" ${disabled}>${icon("kiosk")}키오스크에서 풀기</button>`:""}`}
     </div>`);
     if(phone)floor($("#visitorPlan"),quiz.exhibits,{scan:register});
     if(!phone){

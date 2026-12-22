@@ -1,0 +1,1 @@
+ALTER TABLE `stations` ADD `kind` text DEFAULT 'kiosk' NOT NULL;

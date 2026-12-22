@@ -267,3 +267,7 @@ canvas.qr{height:auto!important;max-width:100%}
 #description{vertical-align:middle}
 #description + #fullMap{margin-inline-start:.45em}
 @media(max-width:430px){.copy .explain{gap:.4em;padding-inline:.8em}#description + #fullMap{margin-inline-start:.12em}}
+
+body:not([data-mode=phone]) .choices{grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(10px,1.6vw,28px)}
+body:not([data-mode=phone]) .choices button{padding-inline:2%;min-width:0;white-space:nowrap;font-size:clamp(14px,3.35vw,2.65rem)}
+@media(max-width:540px){.choices button:not(:only-child){flex-direction:column;gap:4px}}

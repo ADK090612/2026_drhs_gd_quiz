@@ -50,6 +50,20 @@
       "when": 1797971265742,
       "tag": "0006_dusty_blob",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797972380035,
+      "tag": "0007_adorable_lady_deathstrike",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797972697784,
+      "tag": "0008_exhibit_examples",
+      "breakpoints": true
     }
   ]
 }
