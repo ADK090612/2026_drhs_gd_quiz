@@ -19,13 +19,15 @@ export const quiz = sqliteTable("quiz", {
 
 // One atomic write per answer. The snapshot freezes both prompts and keys for an attempt.
 export const attempts = sqliteTable("attempts", {
+  moveHash: text(), moveUntil: integer(),
+  schoolKey: text(), nameKey: text(), quizScope: text(),
   ticket: text().primaryKey(), id: text().unique().notNull(), source: text().notNull(),
   flightTime: integer(), flightDistance: integer(), claimed: integer().notNull().default(0), station: text(), missions: text().notNull().default("[]"), checked: text().notNull().default("[]"),
   device: text(), grade: text().notNull().default(""), school: text().notNull(), classroom: text().notNull(), number: text().notNull(),
   name: text().notNull(), contact: text().notNull(), consent: integer().notNull(),
   started: integer().notNull(), completed: integer(), title: text().notNull(), revision: integer().notNull(),
   questions: text().notNull(), answers: text().notNull(), progress: integer().notNull(), score: integer().notNull()
-}, t => [index("recent").on(t.started), index("by_score").on(t.revision,t.score)]);
+}, t => [index("visitor_match").on(t.schoolKey,t.nameKey),index("recent").on(t.started), index("by_score").on(t.revision,t.score)]);
 
 export const photos = sqliteTable("photos", {
   id: text().primaryKey(), expires: integer().notNull()
@@ -35,3 +37,5 @@ export const photos = sqliteTable("photos", {
 export const stations = sqliteTable("stations", {
   id: text().primaryKey(), seen: integer().notNull(), kind: text().notNull().default("kiosk")
 }, t => [index("station_seen").on(t.seen)]);
+
+

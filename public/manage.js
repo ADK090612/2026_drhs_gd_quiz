@@ -4,7 +4,7 @@ import {paint,visitURL,loadReader,readQR} from "./codes.js";
 export async function manage(ctx){
   const {staff,account,draw,main,submit,notice,modal,dialog,confirmAction,$,set,esc,icon,roles,home,station}=ctx;
   const master=account.role==="master";
-  let dirty=false,seq=0,quiz,tab="quiz",page=0;
+  let dirty=false,seq=0,quiz,tab="quiz",page=0,filterRecords={};
   const date=ms=>new Date(ms).toLocaleString("ko-KR",{timeZone:"Asia/Seoul",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",hour12:false});
   const tabs=[["quiz","edit","퀴즈 편집"],["stations","kiosk","기기 관리"],["records","list","참여 기록"],...(master?[["accounts","users","계정 관리"]]:[])];
   const button=(id,label,cls="")=>`<button type="button" class="${cls}" id="${id}">${label}</button>`;
@@ -18,7 +18,7 @@ export async function manage(ctx){
     tabs.forEach(([key])=>$("#tab-"+key)?.classList.toggle("selected",key===tab));
     content.innerHTML="<p>불러오는 중입니다.</p>";
     try{
-      const data=await staff(next,next==="stations"?{deviceKey:ctx.deviceKey}:{page});
+      const data=await staff(next,next==="stations"?{deviceKey:ctx.deviceKey}:next==="records"?{page,filter:filterRecords}:{page});
       if(seq!==n||!content.isConnected)return;
       if(tab==="quiz"){quiz=data;editor()}
       else if(tab==="stations")devices(data);
@@ -31,7 +31,7 @@ export async function manage(ctx){
     }
   }
   for(const [key] of tabs)set("tab-"+key,()=>{
-    const go=()=>{page=0;load(key)};
+    const go=()=>{page=0;filterRecords={};load(key)};
     if(dirty)confirmAction("편집을 취소할까요?","아직 적용하지 않은 변경 사항은 사라집니다.","편집 취소",go);
     else go();
   });
@@ -400,7 +400,16 @@ export async function manage(ctx){
   }
   function records({rows,totals:t}){
     content.innerHTML=`<div class="bar"><h3>참여 기록</h3>${button("refresh","새로고침")}</div>
-      <div class="stats"><span>등록<b>${t.total}명</b></span><span>완료<b>${t.done}명</b></span>
+      <form id="visitorSearch" class="panel" autocomplete="off">
+        <h3>방문자 검색</h3>
+        <div class="pair"><label>학교<input name="school" maxlength="60" placeholder="학교명 일부"></label>
+        <label>이름<input name="name" maxlength="32" placeholder="이름 일부"></label></div>
+        <div class="pair classFields"><label>학년<input name="grade" inputmode="numeric" maxlength="2"></label>
+        <label>반<input name="classroom" inputmode="numeric" maxlength="6"></label>
+        <label>번호<input name="number" inputmode="numeric" maxlength="6"></label></div>
+        <p role="alert"></p><div class="actions">${button("clearSearch","초기화")}<button class="primary" type="submit">검색</button></div>
+      </form>
+      <div class="stats"><span>${Object.keys(filterRecords).length?"검색 결과":"등록"}<b>${t.total}명</b></span><span>완료<b>${t.done}명</b></span>
       <span>문항 정답률<b>${t.answered?Math.round(t.hits*100/t.answered)+"%":"–"}</b></span></div>
       <p class="minor">최근 7일 · 한국 시간 · ${master?"참가자 정보는 운영 목적으로만 사용하세요.":"전체 이름은 마스터만 볼 수 있습니다."}</p>
       ${rows.length?"":'<p class="record">참여 기록이 없습니다.</p>'}
@@ -409,10 +418,26 @@ export async function manage(ctx){
        ${r.flightTime||r.flightDistance?`<small>종이비행기 ${r.flightTime?(r.flightTime/100).toFixed(2)+"초":""} ${r.flightDistance?(r.flightDistance/100).toFixed(2)+"m":""}</small>`:""}
        <small>${date(r.started)} · ${r.claimed?"키오스크 → 내 기기":r.source==="phone"?"내 기기":"키오스크"} ${r.station?"· "+esc(r.station):""} · ${esc(r.title)} (v${r.revision})</small></div>
        <div><strong class="accent">정답 ${r.score} / ${r.total}</strong><small>${r.completed?"완료":"미완료 · "+r.progress+"개 응답"}</small></div>
-       <div class="tools">${button("view-"+i,"문항별 결과") + (master?button("erase-"+i,"삭제","danger"):"")}</div></article>`).join("")}
+       <div class="tools">${button("score-"+i,"점수·순위")+button("view-"+i,"문항별 결과") + (master?button("erase-"+i,"삭제","danger"):"")}</div></article>`).join("")}
        <div class="bar">${page>0?button("prev","이전"):""}<span>${page+1} / ${Math.max(1,Math.ceil(t.total/25))}</span>${(page+1)*25<t.total?button("next","다음"):""}</div>`;
+    const search=$("#visitorSearch");
+    for(const input of search.querySelectorAll("input")){
+      input.value=filterRecords[input.name]||"";
+      if(input.inputMode==="numeric")input.oninput=()=>input.value=input.value.normalize("NFKC").replace(/\D/g,"");
+    }
+    submit(search,data=>{
+      const selected={};
+      for(const [key,v] of Object.entries(data)){
+        if(!v.trim())continue;
+        if(["grade","classroom","number"].includes(key)&&!Number(v))throw Error("학년, 반, 번호는 1 이상으로 입력하세요.");
+        selected[key]=v.trim();
+      }
+      filterRecords=selected;page=0;return load();
+    });
+    set("clearSearch",()=>{filterRecords={};page=0;load()});
     set("refresh",()=>load());set("prev",()=>{page--;load()});set("next",()=>{page++;load()});
     rows.forEach((r,i)=>{
+      set("score-"+i,()=>scanBadge(ctx,date,r.id));
       set("view-"+i,async()=>{
         try{
           const data=await staff("detail",{id:r.id});
@@ -475,7 +500,7 @@ async function prepareImage(file){
   }finally{image.close()}
 }
 
-function scanBadge({modal,dialog,staff,esc,$,set,submit,icon},date){
+function scanBadge({modal,dialog,staff,esc,$,set,submit,icon},date,visitorId){
   modal("QR 조회",`<div id="scanner">
     <video playsinline muted hidden></video>
     <div class="actions"><button id="camera">카메라 열기</button><button id="photo">QR 사진</button></div>
@@ -523,6 +548,7 @@ function scanBadge({modal,dialog,staff,esc,$,set,submit,icon},date){
     }catch(error){if(key===session)status.textContent=error.message}
   }
   submit($("#find"),d=>lookup(d.id));
+  if(visitorId)lookup(visitorId);
   const decode=(...args)=>{
     const code=readQR(canvas,...args);
     return /^GDQ1-\d{9}$/.test(code)?code:"";

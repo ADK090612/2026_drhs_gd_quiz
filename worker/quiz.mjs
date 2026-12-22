@@ -66,6 +66,23 @@ function validateQuestions(items) {
   check(encoder.encode(JSON.stringify(questions)).length<85000,"전체 문항의 길이를 줄여 주세요.");
   return questions;
 }
+const identityKey=s=>norm(s).replace(/[\s\p{Cf}]/gu,"");
+function visitorFilter(filter={}){
+  check(filter&&typeof filter==="object"&&!Array.isArray(filter));
+  const terms=[],args=[];
+  for(const [key,max] of [["school",60],["name",32],["grade",2],["classroom",6],["number",6]]){
+    if(filter[key]==null||filter[key]==="")continue;
+    const v=field(filter[key],max,"검색");
+    if(key==="school"||key==="name"){
+      const value=identityKey(v);check(value,"검색어를 확인하세요.");
+      terms.push("instr("+key+"Key,?)>0");args.push(value);
+    }else{
+      check(/^\d+$/.test(v)&&+v>0,"학년, 반, 번호는 1 이상의 숫자로 입력하세요.");
+      terms.push("CAST("+key+" AS INTEGER)=?");args.push(+v);
+    }
+  }
+  return {where:terms.length?" WHERE "+terms.join(" AND "):"",args};
+}
 function profile(b) {
   const school=field(b.school,60,"학교(소속)"), name=field(b.name,32,"이름");
   const grade=field(b.grade,2,"학년");
@@ -235,7 +252,7 @@ export async function handleQuiz(request,env) {
         }
         return reply(info);
       }
-      check(action==="claim" || action==="start" || action==="answer" || action==="resume" || action==="visit");
+      check(action==="transfer" || action==="claim" || action==="start" || action==="answer" || action==="resume" || action==="visit");
       const kiosk=b.source==="kiosk";
       if(kiosk)check(!phone && !!origin,"키오스크에서 참여해 주세요.",403);
       else check(b.source==="phone" && phone,"공대 홈페이지에서 참여해 주세요.",403);
@@ -247,20 +264,28 @@ export async function handleQuiz(request,env) {
       if(action==="claim"){
         check(!kiosk && b.consent===true,"휴대폰에서 참가 정보를 확인해 주세요.",403);
         const [,room,no,name,grade]=profile({...b,school:"-"});
-        const badge=field(b.visitor,9,"참가번호");
-        const msg="학년, 반, 번호, 이름과 키오스크 참가번호를 확인하세요. 이미 옮긴 기록은 다시 가져올 수 없습니다.";
+        const badge=field(b.visitor,9,"QR");
+        const moving=b.move!=null;
+        if(moving)check(isPhoto(b.move),"기기 이전 QR을 확인하세요.");
+        const msg="학년, 반, 번호, 이름과 QR을 확인하세요. 만료되거나 사용한 QR은 다시 발급하세요.";
         check(/^\d{9}$/.test(badge),msg);
         if(!a){
           await limit("claim",60,60000);
           await limit("claim-"+badge,8,300000);
-          const prior=await one("SELECT * FROM attempts WHERE id=? AND source='kiosk' AND claimed=0",badge);
-          const clean=x=>norm(x).replace(/\s/g,"");
+          const hash=moving?await digest(b.move):null;
+          const prior=moving?await one("SELECT * FROM attempts WHERE id=? AND moveHash=? AND moveUntil>?",badge,hash,now)
+            :await one("SELECT * FROM attempts WHERE id=? AND source='kiosk' AND claimed=0",badge);
+          const clean=identityKey;
           check(prior&&(!prior.grade||Number(prior.grade)===Number(grade))&&Number(prior.classroom)===Number(room)&&Number(no)===Number(prior.number)&&clean(prior.name)===clean(name),msg,404);
-          const missions=prior.completed?[]:goals(await current());
-          // Move the original attempt once. This invalidates the kiosk's ability to answer.
-          a=await one("UPDATE attempts SET ticket=?,claimed=1,missions=? WHERE id=? AND ticket=? AND claimed=0 AND progress=? RETURNING *",ticket,JSON.stringify(missions),badge,prior.ticket,prior.progress);
+          if(moving){
+            a=await one("UPDATE attempts SET ticket=?,moveHash=NULL,moveUntil=NULL WHERE id=? AND ticket=? AND moveHash=? AND moveUntil>? RETURNING *",ticket,badge,prior.ticket,hash,now);
+          }else{
+            const missions=prior.completed?[]:goals(await current());
+            // Move the original attempt once. This invalidates the kiosk's ability to answer.
+            a=await one("UPDATE attempts SET ticket=?,claimed=1,missions=? WHERE id=? AND ticket=? AND claimed=0 AND progress=? RETURNING *",ticket,JSON.stringify(missions),badge,prior.ticket,prior.progress);
+          }
         }
-        check(a?.claimed && a.id===badge,msg,404);
+        check((a?.claimed||a?.source==="phone") && a.id===badge,msg,404);
         return reply(view(a));
       }
       if(action==="start" && !a){
@@ -279,17 +304,33 @@ export async function handleQuiz(request,env) {
         const prompts=kiosk?JSON.stringify(localSet.questions):quiz.questions;
         const quizTitle=localSet?.display?.title??quiz.title;
         await limit("join",240,60000);
+        const [school,room,no,name,grade]=values;
+        const schoolKey=identityKey(school),nameKey=identityKey(name);
+        check(schoolKey&&nameKey,"학교와 이름을 확인하세요.");
+        const scope=kiosk?(localSet.display?.tag??"common"):"all";
+        // Registration and exclusion share one SQLite statement to serialize simultaneous devices.
+        const match="schoolKey=? AND nameKey=? AND CAST(grade AS INTEGER)=? AND CAST(classroom AS INTEGER)=? AND CAST(number AS INTEGER)=? AND (quizScope='all' OR ?='all' OR quizScope=?)";
+        const matchArgs=[schoolKey,nameKey,+grade,+room,+no,scope,scope];
         for(let retry=0;!a&&retry<5;retry++){
           // Public badge numbers and private resume tickets are independent.
           const badge=String(100000000+crypto.getRandomValues(new Uint32Array(1))[0]%900000000);
-          await run("INSERT OR IGNORE INTO attempts (ticket,id,source,device,school,classroom,number,name,grade,contact,consent,started,title,revision,questions,answers,progress,score,station,missions) VALUES (?,?,?,?,?,?,?,?,?,'',1,?,?,?,?,'[]',0,0,?,?)",
-          ticket,badge,b.source,kiosk && account?.role==="kiosk"?account.username:null,...values,now,quizTitle,quiz.revision,prompts,station,JSON.stringify(missions));
+          await run("INSERT OR IGNORE INTO attempts (ticket,id,source,device,school,classroom,number,name,grade,contact,consent,started,title,revision,questions,answers,progress,score,station,missions,schoolKey,nameKey,quizScope) SELECT ?,?,?,?,?,?,?,?,?,'',1,?,?,?,?,'[]',0,0,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM attempts WHERE "+match+")",
+          ticket,badge,b.source,kiosk && account?.role==="kiosk"?account.username:null,...values,now,quizTitle,quiz.revision,prompts,station,JSON.stringify(missions),schoolKey,nameKey,scope,...matchArgs);
           a=await get();
+          if(!a&&await one("SELECT 1 FROM attempts WHERE "+match+" LIMIT 1",...matchArgs))
+            throw new Issue(kiosk?"이미 참여한 퀴즈입니다. 도움이 필요하면 관리자에게 문의하세요.":"이미 참여한 정보입니다. 기존 휴대폰에서 이어가거나 ‘기록 불러오기’를 이용하세요.",409);
         }
         check(a,"등록에 실패했습니다. 다시 시도해 주세요.",503);
       }
       check(a && (a.claimed?"phone":a.source)===b.source && (!kiosk || !a.device || a.device===account?.username),"참여 기록을 찾을 수 없습니다.",404);
       check(!kiosk||now-a.started<2*hour,"참여 시간이 만료되었습니다. 다시 시작해 주세요.",410);
+      if(action==="transfer"){
+        check(!kiosk,"방문자 기기에서만 이전할 수 있습니다.",403);
+        const move=random(),until=Math.min(a.started+retention,now+300000);
+        const row=await one("UPDATE attempts SET moveHash=?,moveUntil=? WHERE ticket=? RETURNING id",await digest(move),until,ticket);
+        check(row,"이미 이전된 기록입니다.",404);
+        return reply({move,id:row.id,until});
+      }
       if(action==="start"||action==="resume")return reply(view(a));
       if(action==="visit"){
         check(!kiosk && typeof b.tag==="string" && /^[a-f0-9]{32}$/.test(b.tag),"공대 전시물 QR을 스캔하세요.");
@@ -493,8 +534,9 @@ export async function handleQuiz(request,env) {
     }
     if(action==="records"){
       const page=Number.isInteger(b.page)&&b.page>=0&&b.page<100000?b.page:0;
-      const totals=await one("SELECT count(*) AS total,count(completed) AS done,coalesce(sum(score),0) AS hits,coalesce(sum(progress),0) AS answered FROM attempts");
-      const rows=await many("SELECT id,source,flightTime,flightDistance,claimed,device,station,started,completed,title,revision,progress,score,json_array_length(questions) AS total,name,school,grade,classroom,number FROM attempts ORDER BY started DESC,id DESC LIMIT 25 OFFSET ?",page*25);
+      const {where,args}=visitorFilter(b.filter);
+      const totals=await one("SELECT count(*) AS total,count(completed) AS done,coalesce(sum(score),0) AS hits,coalesce(sum(progress),0) AS answered FROM attempts"+where,...args);
+      const rows=await many("SELECT id,source,flightTime,flightDistance,claimed,device,station,started,completed,title,revision,progress,score,json_array_length(questions) AS total,name,school,grade,classroom,number FROM attempts"+where+" ORDER BY started DESC,id DESC LIMIT 25 OFFSET ?",...args,page*25);
       return reply({totals,rows:account.role==="master"?rows:rows.map(({name,school,grade,classroom,number,...row})=>({...row,name:name.slice(0,1)+"**"}))});
     }
     if(action==="detail"){

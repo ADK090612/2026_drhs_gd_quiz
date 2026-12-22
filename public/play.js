@@ -214,7 +214,7 @@ async function home(){
       }
     }
     if(account&&account.role!=="kiosk"){
-      const {manage}=await import("./manage.js?v=13");
+      const {manage}=await import("./manage.js?v=14");
       if(id!==version)return;
       return await manage({base,staff,account,draw,main,submit,notice,modal,dialog,confirmAction,$,set,esc,icon,roles,home,deviceKey,logout,station:info.station});
     }
@@ -279,7 +279,7 @@ function register(){
     <div class="bar"><h2>참가자 정보</h2><button class="icon" id="back" type="button" aria-label="처음으로">${icon("x")}</button></div>
     ${phone?`<div id="importToggle" class="tools">
       <button type="button" class="selected" aria-pressed="true" id="newVisit">처음 참여</button>
-      <button type="button" aria-pressed="false" id="importVisit" aria-label="키오스크 기록 불러오기">키오스크 기록</button>
+      <button type="button" aria-pressed="false" id="importVisit" aria-label="기록 불러오기">기록 불러오기</button>
     </div>`:""}
     <div id="schoolBlock"><label for="school">학교</label><div id="groupRow"><input name="school" id="school" maxlength="60" placeholder="학교 이름" required><button type="button" id="schoolOpen">학교 검색</button></div></div>
     <div class="pair classFields"><label>학년<input id="grade" name="grade" inputmode="numeric" pattern="[0-9]{1,2}" maxlength="2" placeholder="예) 2" required></label>
@@ -287,10 +287,10 @@ function register(){
     <label>번호<input name="number" inputmode="numeric" pattern="[0-9]{1,6}" maxlength="6" placeholder="예) 15" required></label></div>
     <label>이름<input name="name" maxlength="32" placeholder="이름" required></label>
     ${phone?`<div id="claimBlock" hidden>
-      <label for="visitor">키오스크 참가번호</label>
-      <div id="visitorInput"><input id="visitor" name="visitor" inputmode="numeric" placeholder="9자리" pattern="[0-9]{9}" maxlength="9" disabled>
-        <button type="button" id="readVisitor">QR 스캔</button></div>
-      <p class="minor">기록을 한 번만 옮길 수 있습니다. 옮긴 뒤에는 이 휴대폰에서 이어서 참여하세요.</p>
+      <p id="recordHint" role="status">키오스크 결과 QR 또는 기존 기기의 ‘기록 옮기기’ QR을 확인하세요.</p>
+      <div class="actions"><button type="button" id="readVisitor">QR 스캔</button><button type="button" id="photoVisitor">QR 사진</button></div>
+      <input type="file" id="recordImage" accept="image/*" hidden>
+      <p class="minor">기록을 옮기면 이전 기기에서는 참여가 종료됩니다.</p>
     </div>`:""}
     <details><summary>개인정보 수집 및 이용 안내</summary><p>공대 부스는 참가자 확인과 채점, 순위 조회를 위해 학교, 학년, 반, 번호, 이름, 참가번호, 답안과 정오, 전시물 방문 기록, 종이비행기 이벤트 기록, 참여 시각과 경로를 저장합니다. 등록 7일 후 첫 서버 요청 시 삭제합니다. 학교 검색 시 학교명만 나이스 조회에 사용합니다. 휴대폰에는 복원용 임의 키가 저장됩니다. 등록을 원하지 않거나 조기 삭제가 필요하면 부스에 문의하세요. 만 14세 미만은 보호자와 부스에 문의하세요.</p></details>
     <p role="alert"></p><button class="primary wide" type="submit">동의하고 시작하기</button></form>`);
@@ -305,12 +305,21 @@ function register(){
       input.setRangeText(digits,input.selectionStart,input.selectionEnd,"end");clean();
     };
   }
-  let importing=false;
+  let importing=false,record;
+  function acceptRecord(code){
+    if(id!==version)return false;
+    const badge=/^GDQ1-(\d{9})$/.exec(code);
+    const move=/^GDM1-(\d{9})-([a-f0-9]{64})$/.exec(code);
+    if(!badge&&!move)return false;
+    record=move?{visitor:move[1],move:move[2]}:{visitor:badge[1]};
+    $("#recordHint").textContent=move?"기기 이전 QR 인식 완료":"결과 QR 인식 완료";
+    $("#register [role=alert]").textContent="";
+    return true;
+  }
   function mode(claim){
     importing=claim;
     $("#schoolBlock").hidden=$("#school").disabled=claim;
-    $("#claimBlock").hidden=$("#visitor").disabled=!claim;
-    $("#visitor").required=claim;
+    $("#claimBlock").hidden=!claim;
     for(const id of ["newVisit","importVisit"]){
       const on=(id==="importVisit")===claim;
       $("#"+id).classList.toggle("selected",on);$("#"+id).setAttribute("aria-pressed",String(on));
@@ -319,12 +328,27 @@ function register(){
     $("#register [type='submit']").textContent=claim?"동의하고 기록 불러오기":"동의하고 시작하기";
   }
   set("newVisit",()=>mode(false));set("importVisit",()=>mode(true));
-  set("readVisitor",()=>scanMission(true));
+  set("readVisitor",()=>scanMission(acceptRecord));
+  if(phone){
+    const picker=$("#recordImage");
+    set("photoVisitor",()=>picker.click());
+    picker.onchange=async()=>{
+      const file=picker.files[0];if(!file)return;
+      let image;
+      try{
+        const reader=await loadReader();
+        image=await createImageBitmap(file);
+        if(!acceptRecord(readQR(document.createElement("canvas"),reader,image,image.width,image.height)))notice("기록을 옮길 QR 사진을 확인하세요.");
+      }catch{notice("사진을 읽지 못했습니다. QR 스캔을 이용하세요.")}
+      finally{image?.close();picker.value=""}
+    };
+  }
   set("back",home);set("schoolOpen",searchSchools);
   $("#school").onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing){e.preventDefault();searchSchools()}};
   const id=version;
   submit($("#register"),async d=>{
-    const a=await api(importing?"claim":"start",{...d,consent:true,revision:info.revision,modified:info.modified,ticket,source,deviceKey,station:originStation});
+    if(importing&&!record)throw Error("결과 QR 또는 기기 이전 QR을 스캔하거나 사진에서 선택하세요.");
+    const a=await api(importing?"claim":"start",{...d,...(importing?record:{}),consent:true,revision:info.revision,modified:info.modified,ticket,source,deviceKey,station:originStation});
     if(version===id){state=a;remember(a);enter()}
   });
 }
@@ -380,6 +404,29 @@ function bindFlight(){
     try{await paint($("#flightQR"),"GDQ1-"+visitor)}catch{box.textContent="참가번호로 조회하세요."}
   });
 }
+function bindTransfer(){
+  if(!phone)return;
+  const current=ticket||savedTicket();
+  const button=document.createElement("button");
+  button.type="button";button.className="quiet wide add";button.textContent="기록 옮기기";
+  main.firstElementChild.append(button);
+  button.onclick=async()=>{
+    const id=version;
+    button.disabled=true;
+    try{
+      const data=await api("transfer",{source,ticket:current});
+      if(id!==version)return;
+      modal("기록 옮기기",`<p>새 기기에서 ‘기록 불러오기’를 누르고 아래 QR을 스캔하세요.</p>
+        <canvas id="moveQR" class="qr" aria-label="기기 이전 QR"></canvas>
+        <p class="minor" id="moveTime">5분간 한 번만 사용할 수 있습니다. 다른 사람에게 공유하지 마세요.</p>`);
+      const canvas=$("#moveQR");
+      const expiry=setTimeout(()=>{if(canvas.isConnected){canvas.hidden=true;$("#moveTime").textContent="시간이 만료됐습니다. 다시 발급하세요."}},Math.min(300000,Math.max(0,data.until-Date.now())));
+      dialog.addEventListener("close",()=>clearTimeout(expiry),{once:true});
+      await paint(canvas,"GDM1-"+data.id+"-"+data.move);
+    }catch(e){if(id===version){dialog.close();notice(e.message);if(e.status===404)home()}}
+    finally{button.disabled=false}
+  };
+}
 function missions(){
   const done=state.missions.filter(m=>m.done).length;
   draw("missions",`<section class="panel">
@@ -389,13 +436,13 @@ function missions(){
     <button id="visit" class="wide primary">${icon("qr")}전시물 QR 스캔</button>
     ${flightButton()}
     <div class="bar add"><small>참가번호 ${esc(state.visitor)}</small><button id="signout" class="quiet">로그아웃</button></div></section>`);
-  bindFlight();
+  bindFlight();bindTransfer();
   floor($("#missionPlan"),state.missions,{progress:true,scan:()=>scanMission()});
   set("signout",()=>confirmAction("로그아웃할까요?","이 기기에서 이어서 참여할 수 없게 됩니다.","로그아웃",()=>{remember(null);home()}));
   set("visit",()=>scanMission());
 }
-async function scanMission(badge=false){
-  modal(badge?"키오스크 참가자 QR 스캔":"전시물 QR 스캔",'<video id="lens" playsinline muted></video><p id="scanHint" role="status">카메라 연결 중…</p>');
+async function scanMission(badge=null){
+  modal(badge?"기록 불러오기":"전시물 QR 스캔",'<video id="lens" playsinline muted></video><p id="scanHint" role="status">카메라 연결 중…</p>');
   const video=$("#lens"),hint=$("#scanHint"),canvas=document.createElement("canvas");
   let timer,stream,closed=false;
   const stop=()=>{closed=true;clearTimeout(timer);stream?.getTracks().forEach(t=>t.stop());video.srcObject=null};
@@ -411,9 +458,8 @@ async function scanMission(badge=false){
         const code=readQR(canvas,reader,video,video.videoWidth,video.videoHeight);
         if(code){
           if(badge){
-            const found=/^GDQ1-(\d{9})$/.exec(code);
-            if(found){stop();dialog.close();$("#visitor").value=found[1];return}
-            hint.textContent="키오스크 결과 화면의 QR을 스캔하세요.";
+            if(badge(code)){stop();dialog.close();return}
+            hint.textContent="결과 QR 또는 기기 이전 QR을 스캔하세요.";
           }else{
           const tag=visitTag(code);
           if(tag){stop();dialog.close();visit(tag);return}
@@ -424,7 +470,7 @@ async function scanMission(badge=false){
       timer=setTimeout(check,220);
     }
     check();
-  }catch{stop();video.hidden=true;hint.textContent=badge?"참가번호를 직접 입력하세요.":"카메라 권한을 허용하거나 휴대폰 카메라로 QR을 스캔하세요."}
+  }catch{stop();video.hidden=true;hint.textContent=badge?"창을 닫고 QR 사진을 선택하세요.":"카메라 권한을 허용하거나 휴대폰 카메라로 QR을 스캔하세요."}
 }
 function question(){
   if(state.locked)return missions();
@@ -440,6 +486,7 @@ function question(){
     ${q.type==="short"?`<label>단답형<input name="answer" required maxlength="120" placeholder="답을 입력하세요" autocapitalize="off"></label>`:
     `<fieldset class="answers"><legend></legend>${q.options.map((v,i)=>`<label><input type="radio" name="answer" value="${i}" required><b>${i+1}</b><span>${esc(v)}</span></label>`).join("")}</fieldset>`}
     <p role="alert"></p><button class="primary wide" type="submit">${q.exhibit?"답안 제출":n===state.total?"제출하고 결과 보기":"제출하고 다음 문제"}</button></form>`);
+  bindTransfer();
   if(q.image){
     set("enlarge",()=>modal("문제 이미지",`<img class="zoom" src="${base}/api/photo/${esc(q.image)}" alt="${esc(q.alt||"문제 이미지")}">`));
     $("#enlarge img").onerror=()=>{$("#enlarge").textContent="이미지 다시 불러오기";set("enlarge",question)};
@@ -466,7 +513,7 @@ function finish(){
     ${flightButton()}
     <button class="primary wide" id="done">${phone?"로그아웃":"처음으로"}</button>
     ${phone?"":'<p class="minor" id="countdown">30초 후 자동 종료</p>'}</section>`);
-  bindFlight();
+  bindFlight();bindTransfer();
   const canvas=$("#badge");
   paint(canvas,"GDQ1-"+visitor).catch(()=>{canvas.hidden=true});
   reset();set("done",()=>phone?confirmAction("로그아웃할까요?","이 기기에서 참가번호와 결과를 다시 열 수 없게 됩니다.","로그아웃",()=>{remember(null);home()}):home());
@@ -485,6 +532,12 @@ setInterval(async()=>{
   if(polling||screen==="loading"||document.hidden)return;
   const id=version;polling=true;
   try{
+    if(phone&&["missions","question","finish"].includes(screen)){
+      const active=ticket||savedTicket();
+      if(active)try{await api("resume",{source,ticket:active})}catch(e){
+        if(e.status===404&&version===id){if(savedTicket()===active)remember(null);await home();notice("기록이 이전되었거나 만료되었습니다.")}
+      }
+    }
     if(account){
       const result=await staff("session");
       if(id!==version)return;
