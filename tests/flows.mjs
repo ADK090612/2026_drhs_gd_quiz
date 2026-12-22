@@ -242,3 +242,17 @@ console.log("PASS refuse online deletion and remove disconnected kiosk");
 await pages("device","logout",{},pageCookie);
 assert.equal((await pages("device","session",{},pageCookie)).account,null);
 console.log("PASS Pages kiosk common quiz and isolated staff session");
+
+const ids=["100000000001","100000000002","100000000003","100000000004"];
+ids.forEach((id,i)=>mem.prepare("INSERT INTO stations(id,seen,kind) VALUES(?,?,?)").run(id,Date.now()-(i===2?0:90000),i===3?"admin":"kiosk"));
+const prev=await ops("stations",{},stationAdmin);
+await ops("assign",{modified:prev.modified,changes:[{id:ids[0],index:0},{id:ids[2],index:0}]},stationAdmin);
+const batch={ids,deviceKey:ticket(),modified:(await ops("stations",{},stationAdmin)).modified};
+await ops("deleteOffline",batch,"",401);
+await ops("deleteOffline",{...batch,modified:prev.modified},stationAdmin,409);
+assert.equal((await ops("deleteOffline",batch,stationAdmin)).removed,2);
+const afterDrop=await ops("stations",{},stationAdmin);
+assert.ok(!afterDrop.rows.some(x=>ids.slice(0,2).includes(x.id)));
+assert.equal(afterDrop.rows.find(x=>x.id===ids[2]).index,0);
+assert.ok(mem.prepare("SELECT * FROM stations WHERE id=?").get(ids[3]));
+console.log("PASS mixed batch offline deletion, active assignments and admin preservation");

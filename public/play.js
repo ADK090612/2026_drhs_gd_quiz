@@ -214,7 +214,7 @@ async function home(){
       }
     }
     if(account&&account.role!=="kiosk"){
-      const {manage}=await import("./manage.js?v=11");
+      const {manage}=await import("./manage.js?v=13");
       if(id!==version)return;
       return await manage({base,staff,account,draw,main,submit,notice,modal,dialog,confirmAction,$,set,esc,icon,roles,home,deviceKey,logout,station:info.station});
     }

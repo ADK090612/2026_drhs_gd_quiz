@@ -50,7 +50,7 @@ export async function manage(ctx){
       <div class="bar"><p class="minor">관리 권한은 로그인한 계정에 따릅니다.</p>${button("switchScreen","저장 후 키오스크 열기")}</div>
       <div class="bar add"><h3>다른 키오스크 ${rows.length}대</h3>${master?button("clearList","목록 초기화","danger"):""}</div>
       <p class="minor">최근 65초 안에 응답한 기기를 연결됨으로 표시합니다.</p>
-      <div class="tools" id="presence">${button("all","전체")}${button("on","연결됨")}${button("off","연결 끊김")}</div>
+      <div class="tools" id="presence">${button("all","전체")}${button("on","연결됨")}${button("off","연결 끊김")}${button("deleteOffline","연결 끊긴 기기 일괄 삭제","danger")}</div>
       <p class="minor" id="checkedAt"></p>
       ${rows.length?"":'<p class="record">키오스크에서 첫 화면을 열고 새로고침하세요.</p>'}
       ${rows.map((r,i)=>`<div class="record stationRow" id="row-${i}">
@@ -77,9 +77,24 @@ export async function manage(ctx){
         const btn=$("#"+key);btn.textContent=label+" "+n+"대";btn.setAttribute("aria-pressed",String(filter===key));
         btn.onclick=()=>{filter=key;paintStatus()};
       }
+      $("#deleteOffline").disabled=count===rows.length;
       $("#checkedAt").textContent="마지막 확인 "+date(now)+" · 20초마다 갱신";
     }
     paintStatus();
+    set("deleteOffline",()=>{
+      if(dirty)return notice("편집 중인 배정을 먼저 저장하세요.");
+      const targets=rows.filter(r=>!online(r));
+      if(!targets.length)return;
+      const assigned=targets.filter(r=>r.index>=0).length;
+      confirmAction("연결 끊긴 기기 "+targets.length+"대를 삭제할까요?",
+        "전시물이 배정된 "+assigned+"대의 배정도 해제됩니다. 다시 연결된 기기와 참가 기록은 유지됩니다.","일괄 삭제",async()=>{
+          form.inert=true;
+          try{
+            const {removed}=await staff("deleteOffline",{ids:targets.map(r=>r.id),modified,deviceKey:ctx.deviceKey});
+            if(form.isConnected){await load();notice(removed+"대 삭제 · "+(targets.length-removed)+"대 제외")}
+          }finally{form.inert=false}
+        });
+    });
     rows.forEach((r,i)=>set("forget-"+i,()=>{
       if(dirty)return notice("편집 중인 배정을 먼저 저장하세요.");
       confirmAction("기기를 삭제할까요?",r.id+" 기기와 배정만 삭제됩니다. 재접속하면 미배정으로 표시됩니다.","삭제",async()=>{
