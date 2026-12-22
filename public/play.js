@@ -111,6 +111,11 @@ function multiTap(n,gap,callback){
   let taps=0,last=0;
   return ()=>{const time=Date.now();taps=time-last>gap?1:taps+1;last=time;if(taps===n){taps=0;callback()}};
 }
+function openMap(){
+  modal("전시 배치도",'<div id="mapDialog"></div>');
+  floor($("#mapDialog"),info.exhibits,{focus:info.exhibit?.index??-1});
+  autoClose(dialog);
+}
 function header(){
   const admin=screen==="admin", kiosk=!phone && screen==="home";
   const wordmark="<b>0:</b> 공대";
@@ -119,7 +124,7 @@ function header(){
     ${kiosk?`<button id="full" class="icon" title="전체 화면" aria-label="전체 화면">${icon("full")}</button>`:""}
     ${admin?`<button id="exit" class="quiet" aria-label="로그아웃">${icon("logout")}<span>로그아웃</span></button>`:""}</div></div>`;
   theme();set("full",expand);
-  set("showMap",()=>{modal("전시 배치도",'<div id="mapDialog"></div>');floor($("#mapDialog"),info.exhibits,{focus:info.exhibit?.index??-1});autoClose(dialog)});
+  set("showMap",openMap);
   set("brand",multiTap(5,1600,login));
   set("exit",()=>confirmAction("로그아웃할까요?","이 기기의 관리자 세션을 종료합니다.","로그아웃",logout));
 }
@@ -186,6 +191,7 @@ async function home(){
         ${exhibit?`<div class="eyebrow">${esc(info.title)} ${canPlay?`· ${info.kioskTotal}문항`:""}</div>`:""}
         <h1 id="heading" class="${(exhibit?.title||quiz.title).length>8?"long":""}">${esc(exhibit?.title||info.title)}</h1>
         ${exhibit?`<button id="description" class="explain">설명 보기 <span aria-hidden="true">↗</span></button>`:`<p class="count">${phone&&quiz.exhibits?.length?`전시 ${quiz.exhibits.length}곳 · `:""}총 ${quiz.total}문항</p>`}
+        ${!phone&&quiz.exhibits?.length?`<button id="fullMap" type="button" class="explain" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></svg>전시 배치도</button>`:""}
         ${info.enabled?"":'<p>참여 마감</p>'}
       </div>
       ${phone?'<div id="visitorPlan"></div>':`<div class="station"><button class="qrTile" id="enlargeStation" aria-label="참여 QR 확대"><canvas id="stationCode"></canvas></button>
@@ -197,6 +203,7 @@ async function home(){
     </div>`);
     if(phone)floor($("#visitorPlan"),quiz.exhibits,{scan:register});
     if(!phone){
+      set("fullMap",openMap);
       set("description",e=>showExhibit(e.currentTarget,exhibit));
       set("enlargeStation",qr);paint($("#stationCode"),visitURL(quiz.station,exhibit?.tag)).catch(e=>notice(e.message));
     }
@@ -468,15 +475,3 @@ document.addEventListener("visibilitychange",async()=>{
 });
 window.addEventListener("pageshow",e=>{if(e.persisted)home()});
 home();
-
-
-
-
-
-
-
-
-
-
-
-
