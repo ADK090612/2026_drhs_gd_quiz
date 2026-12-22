@@ -372,6 +372,22 @@ export async function handleQuiz(request,env) {
       const currentKind=self?(await one("SELECT kind FROM stations WHERE id=?",self))?.kind:null;
       return reply({currentKind,modified:q.modified,now,rows:[...all.values()],missions:missions.map(publicExhibit)});
     }
+    if(action==="deleteStation"){
+      const q=await current(),missions=JSON.parse(q.missions),id=b.id;
+      check(self&&typeof id==="string"&&/^[A-F0-9]{12}$/.test(id)&&id!==self,"다른 키오스크를 선택하세요.");
+      const assigned=missions.some(m=>m.stations.includes(id));
+      const prior=await one("SELECT seen,kind FROM stations WHERE id=?",id);
+      check(assigned||prior,"이미 삭제된 기기입니다.",404);
+      check(q.modified===b.modified,"목록이 변경되었습니다. 새로고침하세요.",409);
+      for(const m of missions)m.stations=m.stations.filter(x=>x!==id);
+      const when=Math.max(now,q.modified+1);
+      const [saved]=await db.batch([
+        sql("UPDATE quiz SET missions=?,modified=?,editor=? WHERE id=1 AND modified=? AND NOT EXISTS (SELECT 1 FROM stations WHERE id=? AND (kind!='kiosk' OR seen>=?)) RETURNING modified",JSON.stringify(missions),when,account.username,b.modified,id,now-65000),
+        sql("DELETE FROM stations WHERE id=? AND kind='kiosk' AND seen<? AND (SELECT modified FROM quiz WHERE id=1)=?",id,now-65000,when)
+      ]);
+      check(saved.results[0],"다시 연결되었거나 목록이 바뀌었습니다. 새로고침하세요.",409);
+      return reply({ok:true});
+    }
     if(action==="resetStations"){
       requireRole("master");
       const q=await current(),missions=JSON.parse(q.missions);

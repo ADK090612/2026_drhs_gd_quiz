@@ -181,7 +181,7 @@ async function home(){
       }
     }
     if(account&&account.role!=="kiosk"){
-      const {manage}=await import("./manage.js?v=10");
+      const {manage}=await import("./manage.js?v=11");
       if(id!==version)return;
       return await manage({base,staff,account,draw,main,submit,notice,modal,dialog,confirmAction,$,set,esc,icon,roles,home,deviceKey,logout,station:info.station});
     }
@@ -458,9 +458,9 @@ setInterval(async()=>{
       if(result.account?.username!==account.username || result.account?.expires!==account.expires)return home();
     }
     if(!account&&!phone&&screen!=="home"){await api("info",{deviceKey})}
-    if(screen==="home"&&!document.querySelector("dialog[open]")){
+    if(screen==="home"){
       const fresh=await api("info",{deviceKey});
-      if(id===version && fresh.modified!==info.modified)return home();
+      if(id===version && !dialog.open && fresh.modified!==info.modified)return home();
     }
   }catch{if(screen==="admin"&&id===version)home()}
   finally{polling=false}

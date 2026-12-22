@@ -35,7 +35,7 @@ export async function manage(ctx){
     if(dirty)confirmAction("편집을 취소할까요?","아직 적용하지 않은 변경 사항은 사라집니다.","편집 취소",go);
     else go();
   });
-  function devices({rows,missions,modified,now,currentKind}){
+  function devices({rows,missions,modified,now,currentKind},filter="all"){
     const own=rows.find(r=>r.id===station);
     const initial=own?.index??(currentKind==="admin"?-2:-1);
     rows=rows.filter(r=>r.id!==station);
@@ -49,11 +49,13 @@ export async function manage(ctx){
       ${missions.map((m,i)=>`<option value="${i}">${i+1}. ${esc(m.title)} 키오스크</option>`).join("")}</select></div>
       <div class="bar"><p class="minor">관리 권한은 로그인한 계정에 따릅니다.</p>${button("switchScreen","저장 후 키오스크 열기")}</div>
       <div class="bar add"><h3>다른 키오스크 ${rows.length}대</h3>${master?button("clearList","목록 초기화","danger"):""}</div>
-      <p class="minor">최근 24시간 동안 접속했거나 미션이 지정된 기기입니다.</p>
+      <p class="minor">최근 65초 안에 응답한 기기를 연결됨으로 표시합니다.</p>
+      <div class="tools" id="presence">${button("all","전체")}${button("on","연결됨")}${button("off","연결 끊김")}</div>
+      <p class="minor" id="checkedAt"></p>
       ${rows.length?"":'<p class="record">키오스크에서 첫 화면을 열고 새로고침하세요.</p>'}
-      ${rows.map((r,i)=>`<div class="record stationRow">
+      ${rows.map((r,i)=>`<div class="record stationRow" id="row-${i}">
         <div><strong>${esc(r.id)}</strong>${r.id===station?" · 이 기기":""}
-        <small>${online(r)?"접속 중":r.seen?"마지막 접속 · "+date(r.seen):"최근 접속 없음"}</small></div>
+        <small id="signal-${i}"></small>${button("forget-"+i,"삭제","danger")}</div>
         <select aria-label="${esc(r.id)} 미션" id="assign-${i}"><option value="-1">미배정</option>
         ${missions.map((m,n)=>`<option value="${n}" ${r.index===n?"selected":""}>${n+1}. ${esc(m.required?m.label:m.title+" · 전시")}</option>`).join("")}</select>
       </div>`).join("")}
@@ -61,6 +63,47 @@ export async function manage(ctx){
     </form>`;
     const form=$("#devices");
     set("refresh",()=>$("#tab-stations").click());
+    function paintStatus(){
+      let count=0;
+      rows.forEach((r,i)=>{
+        const live=!!online(r),badge=$("#signal-"+i);
+        if(live)count++;
+        badge.className=live?"connected":"disconnected";
+        badge.textContent=live?"연결됨":"연결 끊김 · "+(r.seen?"마지막 접속 "+date(r.seen):"최근 접속 없음");
+        $("#forget-"+i).hidden=live;
+        $("#row-"+i).hidden=filter!=="all"&&filter!==(live?"on":"off");
+      });
+      for(const [key,label,n] of [["all","전체",rows.length],["on","연결됨",count],["off","연결 끊김",rows.length-count]]){
+        const btn=$("#"+key);btn.textContent=label+" "+n+"대";btn.setAttribute("aria-pressed",String(filter===key));
+        btn.onclick=()=>{filter=key;paintStatus()};
+      }
+      $("#checkedAt").textContent="마지막 확인 "+date(now)+" · 20초마다 갱신";
+    }
+    paintStatus();
+    rows.forEach((r,i)=>set("forget-"+i,()=>{
+      if(dirty)return notice("편집 중인 배정을 먼저 저장하세요.");
+      confirmAction("기기를 삭제할까요?",r.id+" 기기와 배정만 삭제됩니다. 재접속하면 미배정으로 표시됩니다.","삭제",async()=>{
+        await staff("deleteStation",{id:r.id,modified,deviceKey:ctx.deviceKey});
+        if(form.isConnected){await load();notice("기기를 삭제했습니다.")}
+      });
+    }));
+    async function pollStations(){
+      if(!form.isConnected)return;
+      try{
+        if(document.hidden||dialog.open||form.inert)return;
+        const data=await staff("stations",{deviceKey:ctx.deviceKey});
+        if(!form.isConnected||dialog.open||form.inert)return;
+        const fresh=new Map(data.rows.filter(r=>r.id!==station).map(r=>[r.id,r]));
+        const changed=data.modified!==modified||fresh.size!==rows.length||rows.some(r=>!fresh.has(r.id));
+        if(changed&&!dirty&&!form.querySelector("select:focus"))return devices(data,filter);
+        now=data.now;
+        rows.forEach(r=>r.seen=fresh.get(r.id)?.seen??null);
+        paintStatus();
+        if(changed)$("#checkedAt").textContent+=" · 목록 변경됨";
+      }catch{if(form.isConnected)$("#checkedAt").textContent="연결 확인 실패 · 이전 상태 표시 중"}
+      finally{if(form.isConnected)setTimeout(pollStations,20000)}
+    }
+    setTimeout(pollStations,20000);
     const current=$("#thisStation");
     current.value=String(initial);
     current.onchange=()=>{$("#switchScreen").hidden=current.value==="-2"};

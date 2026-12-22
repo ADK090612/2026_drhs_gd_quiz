@@ -5,7 +5,7 @@ export default function Quiz() {
     if (document.getElementById("quiz-client")) return;
     const entry = document.createElement("script");
     entry.type = "module";
-    entry.src = "/play.js?v=10";
+    entry.src = "/play.js?v=11";
     entry.id = "quiz-client";
     document.body.appendChild(entry);
   }, []);

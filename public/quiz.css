@@ -271,3 +271,9 @@ canvas.qr{height:auto!important;max-width:100%}
 body:not([data-mode=phone]) .choices{grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(10px,1.6vw,28px)}
 body:not([data-mode=phone]) .choices button{padding-inline:2%;min-width:0;white-space:nowrap;font-size:clamp(14px,3.35vw,2.65rem)}
 @media(max-width:540px){.choices button:not(:only-child){flex-direction:column;gap:4px}}
+
+#presence button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+#devices .connected,#devices .disconnected{display:flex;gap:.5em;align-items:center}
+#devices .connected::before,#devices .disconnected::before{content:"";border-radius:50%;width:.7em;height:.7em;flex:none;background:#94949c}
+#devices .connected::before{background:#20b673}
+#devices [id^=forget-]{margin-top:.5rem;font-size:.9rem;min-height:38px;padding:6px 14px}
