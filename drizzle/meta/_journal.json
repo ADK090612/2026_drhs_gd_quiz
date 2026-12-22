@@ -1,0 +1,55 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1797895641917,
+      "tag": "0000_bitter_azazel",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1797953511970,
+      "tag": "0001_noisy_franklin_richards",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797953805813,
+      "tag": "0002_sloppy_northstar",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1797954791272,
+      "tag": "0003_even_doomsday",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797954813983,
+      "tag": "0004_classy_shockwave",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797955831961,
+      "tag": "0005_lazy_the_professor",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797971265742,
+      "tag": "0006_dusty_blob",
+      "breakpoints": true
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self';connect-src https://drhs-adk-kiosk.giftedwolf16.chatgpt.site;form-action 'none';base-uri 'none'">
+<title>학교 검색</title>
+<link rel="stylesheet" href="./quiz.css?v=6">
+</head>
+<body class="picker">
+<form id="schoolForm"><input id="schoolQuery" type="search" autocomplete="off" maxlength="40" placeholder="학교 이름" aria-label="학교 이름"><button type="submit" class="primary">검색</button></form>
+<p id="schoolHint" role="status"></p>
+<div id="schoolRows"></div>
+<script type="module" src="./schools.js?v=6"></script>
+</body></html>
+

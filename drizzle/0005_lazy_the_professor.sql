@@ -1,0 +1,1 @@
+ALTER TABLE `attempts` ADD `grade` text DEFAULT '' NOT NULL;
