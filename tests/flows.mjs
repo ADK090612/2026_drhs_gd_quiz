@@ -211,3 +211,26 @@ await ops("reset",{username:"ADK",current:env.MASTER_PASSWORD,password},master);
 await ops("login",{username:"ADK",password:env.MASTER_PASSWORD},"",401);
 assert.ok(await login("ADK",password));
 console.log("PASS session revocation, password rotation, deletion");
+
+const pages=async(path,action,data={},cookie="")=>{
+  const res=await handleQuiz(new Request(host+"/api/"+path,{method:"POST",headers:{origin:mobile,cookie,"content-type":"application/json","X-GD-Kiosk":"1"},body:JSON.stringify({action,...data})}),env);
+  assert.equal(res.headers.get("access-control-allow-credentials"),"true");
+  const result=await res.json();assert.equal(res.status,200,result.error);
+  return {...result,setCookie:res.headers.get("set-cookie")};
+};
+const pageLogin=await pages("device","login",{username:"ADK",password});
+const pc=pageLogin.setCookie.split(";")[0];
+const fixture=await pages("device","quiz",{},pc);
+await pages("device","publish",{...fixture,questions:[...fixture.questions,q.questions[1]]},pc);
+const pageKey=ticket(), landing=await pages("play","info",{deviceKey:pageKey});
+assert.ok(landing.kioskTotal>0);
+const shared=await pages("play","start",{...kentry,deviceKey:pageKey,ticket:ticket(),revision:landing.revision,modified:landing.modified});
+assert.equal(shared.total,landing.kioskTotal);assert.ok(shared.question);assert.equal(shared.missions.length,0);
+
+assert.match(pageLogin.setCookie,/Partitioned/);
+const pageCookie=pageLogin.setCookie.split(";")[0];
+assert.equal((await pages("device","session",{},pageCookie)).account.role,"master");
+assert.equal((await ops("session",{},pageCookie)).account,null);
+await pages("device","logout",{},pageCookie);
+assert.equal((await pages("device","session",{},pageCookie)).account,null);
+console.log("PASS Pages kiosk common quiz and isolated staff session");

@@ -3,7 +3,8 @@ import {phoneURL,visitURL,visitTag,paint,loadReader,readQR} from "./codes.js";
 import {theme} from "./theme.js";
 const app=document.querySelector("#app");
 const phone=document.body.dataset.mode==="phone";
-const base=phone?"https://drhs-gd-quiz-2026.giftedwolf16.chatgpt.site":"";
+const pagesKiosk=!phone&&location.origin===new URL(phoneURL).origin;
+const base=phone||pagesKiosk?"https://drhs-gd-quiz-2026.giftedwolf16.chatgpt.site":"";
 const randomKey=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,"0")).join("");
 const deviceKey=(()=>{
   if(phone)return;
@@ -50,8 +51,8 @@ function notice(msg){
 async function api(action,data={},device=false){
   let res,json;
   try{
-    res=await fetch(base+(device?"/api/device":"/api/play"),{method:"POST",credentials:phone?"omit":"same-origin",
-      headers:{"Content-Type":"application/json"},body:JSON.stringify({...data,action}),cache:"no-store",redirect:"error",signal:AbortSignal.timeout(15000)});
+    res=await fetch(base+(device?"/api/device":"/api/play"),{method:"POST",credentials:pagesKiosk?"include":phone?"omit":"same-origin",
+      headers:{"Content-Type":"application/json",...(pagesKiosk?{"X-GD-Kiosk":"1"}:{})},body:JSON.stringify({...data,action}),cache:"no-store",redirect:"error",signal:AbortSignal.timeout(15000)});
     json=await res.json();
   }catch{throw Error("서버에 연결할 수 없습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.")}
   if(!res.ok){
@@ -137,7 +138,7 @@ function login(){
     <p class="minor">기기 번호 ${esc(info.station)}</p><form autocomplete="off" id="auth"><label>아이디<input name="username" autocapitalize="off" maxlength="32" required autofocus></label>
     <label>비밀번호<input type="password" name="password" maxlength="128" autocomplete="off" required></label><p role="alert"></p>
     <button type="submit" class="primary wide">로그인</button></form>`);
-  submit($("#auth"),async d=>{const data=await staff("login",d);account=data.account;home()});
+  submit($("#auth"),async d=>{const data=await staff("login",d);if(pagesKiosk&&!(await staff("session")).account)throw Error("로그인을 유지할 수 없습니다. 브라우저의 사이트 데이터 설정을 확인해 주세요.");account=data.account;home()});
 }
 function qr(){
   modal("미션 및 선물 받기",'<canvas class="qr" id="largeCode" aria-label="참여 QR 코드"></canvas>');
@@ -180,9 +181,9 @@ async function home(){
       }
     }
     if(account&&account.role!=="kiosk"){
-      const {manage}=await import("./manage.js?v=9");
+      const {manage}=await import("./manage.js?v=10");
       if(id!==version)return;
-      return await manage({staff,account,draw,main,submit,notice,modal,dialog,confirmAction,$,set,esc,icon,roles,home,deviceKey,logout,station:info.station});
+      return await manage({base,staff,account,draw,main,submit,notice,modal,dialog,confirmAction,$,set,esc,icon,roles,home,deviceKey,logout,station:info.station});
     }
     const disabled=quiz.enabled?"":"disabled";
     const exhibit=info.exhibit,canPlay=info.kioskTotal>0;
@@ -190,7 +191,7 @@ async function home(){
       <div class="copy">
         ${exhibit?`<div class="eyebrow">${esc(info.title)} ${canPlay?`· ${info.kioskTotal}문항`:""}</div>`:""}
         <h1 id="heading" class="${(exhibit?.title||quiz.title).length>8?"long":""}">${esc(exhibit?.title||info.title)}</h1>
-        ${exhibit?`<button id="description" class="explain">설명 보기 <span aria-hidden="true">↗</span></button>`:`<p class="count">${phone&&quiz.exhibits?.length?`전시 ${quiz.exhibits.length}곳 · `:""}총 ${quiz.total}문항</p>`}
+        ${exhibit?`<button id="description" class="explain">설명 보기 <span aria-hidden="true">↗</span></button>`:`<p class="count">${phone&&quiz.exhibits?.length?`전시 ${quiz.exhibits.length}곳 · `:""}${phone?`총 ${quiz.total}문항`:`공통 ${info.kioskTotal}문항`}</p>`}
         ${!phone&&quiz.exhibits?.length?`<button id="fullMap" type="button" class="explain" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></svg>전시 배치도</button>`:""}
         ${info.enabled?"":'<p>참여 마감</p>'}
       </div>

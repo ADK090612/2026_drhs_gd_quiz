@@ -1,13 +1,13 @@
 # 대륜제 공대 전시와 퀴즈 운영 안내
 
-[키오스크 및 관리자](https://drhs-gd-quiz-2026.giftedwolf16.chatgpt.site/) · [휴대폰 참여](https://adk090612.github.io/Daeryunhs_GongDae/quiz/) · [공대 홈페이지](https://adk090612.github.io/Daeryunhs_GongDae/)
+[키오스크 및 관리자](https://adk090612.github.io/Daeryunhs_GongDae_2026/) · [휴대폰 참여](https://adk090612.github.io/Daeryunhs_GongDae/quiz/) · [공대 홈페이지](https://adk090612.github.io/Daeryunhs_GongDae/)
 
 ## 부스 설치
 
 1. 각 키오스크에서 키오스크 주소를 엽니다. 기기 번호는 브라우저마다 유지됩니다. 비공개 창을 쓰거나 사이트 저장소를 지우면 번호가 바뀔 수 있습니다.
 2. 첫 화면 왼쪽 위 **공대**를 다섯 번 연속 누릅니다. 로그인 창에 12자리 기기 번호가 표시됩니다. 번호만 확인할 때는 창을 닫으세요.
 3. 운영 기기에서 관리자로 로그인해 **기기 관리 → 새로고침**을 누릅니다. 최근 24시간에 접속했거나 배정된 키오스크가 표시됩니다. 현장 번호와 대조해 각 미션을 선택한 뒤 **설정 및 배정 저장**을 누릅니다. 공개 주소를 방문한 다른 브라우저도 보일 수 있습니다.
-4. 첫 화면에 최대 약 20초 안에 전시물 이름, 설명 보기, 전시물 QR이 표시됩니다. 전시 전용 문제를 지정한 경우에만 **키오스크에서 풀기**가 나타납니다. 미배정 기기는 일반 참여 QR을 보여 줍니다.
+4. 첫 화면에 최대 약 20초 안에 전시물 이름, 설명 보기, 전시물 QR이 표시됩니다. 배정 기기는 해당 전시물 문제를, 미배정 기기는 공통 문제를 풉니다. 해당 문항이 있어야 **키오스크에서 풀기**가 표시됩니다. GitHub Pages로 처음 이동하면 기기 번호가 바뀌므로 기존 배정을 다시 확인하세요.
 5. **전체 화면**을 누르면 상단 메뉴가 사라집니다. Esc를 누르거나 첫 화면의 큰 제목을 일곱 번 누르면 나올 수 있습니다. 확대 QR, 전시 배치도, 설명과 슬라이드 팝업은 마지막 입력 10초 뒤 닫힙니다.
 6. 공용 키오스크에 관리자 세션을 남기지 마세요. 기기 자체에서 연결할 때는 **퀴즈 편집 → 전시물과 미션 → 이 기기 연결 → 퀴즈 적용**을 누른 뒤 반드시 로그아웃합니다.
 
@@ -52,4 +52,4 @@
 - `worker/quiz.mjs`가 Sites의 D1과 R2에 연결됩니다. `db/schema.ts`와 `drizzle/`에 스키마와 마이그레이션이 있습니다. `app/`은 Sites의 Vinext 진입점이며 `public/play.js`가 화면, `public/manage.js`가 관리 기능입니다.
 - Node.js 22.13 이상에서 `npm ci`, `node tests/flows.mjs`, `npm run build` 순서로 점검합니다. 로컬 D1 초기화는 빌드 후 각 미적용 SQL을 순서대로 `node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_bitter_azazel.sql`로 실행하세요. 로컬 전용 비밀값을 별도로 설정하고 `npm run dev`로 실행합니다. 운영 비밀번호나 DB 파일은 Git에 넣지 마세요.
 - 공대 홈페이지 파일은 이 저장소의 루트에서 `node scripts/export-mobile.mjs ../Daeryunhs_GongDae`를 실행해 갱신합니다. GitHub Pages에는 `Daeryunhs_GongDae/quiz/`의 참가자 파일만 배포합니다. 공대 홈페이지 주소를 변경하면 QR과 서버의 허용 출처, 클라이언트 주소도 함께 갱신하세요.
-- 배포는 Sites 프로젝트에서 진행합니다. Sites 소스와 로컬 GitHub 폴더는 별개입니다. 서체는 기존 키오스크와 같은 Pretendard이며 라이선스는 `public/Pretendard-OFL.txt`에서 확인하세요.
+- 서버는 Sites에 배포하고 키오스크 및 관리자 화면은 Daeryunhs_GongDae_2026 저장소에 public의 정적 파일과 전용 index.html을 배포합니다. Sites 소스와 로컬 GitHub 폴더는 별개입니다. 서체는 기존 키오스크와 같은 Pretendard이며 라이선스는 `public/Pretendard-OFL.txt`에서 확인하세요.

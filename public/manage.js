@@ -134,7 +134,7 @@ export async function manage(ctx){
           ${j?button("prevSlide-"+i+"-"+j,"위로"):""}${j+1<slides.length?button("nextSlide-"+i+"-"+j,"아래로"):""}
           ${button("dropSlide-"+i+"-"+j,"삭제","danger")}
         </div></div>
-        ${s.image?`<img src="/api/photo/${esc(s.image)}" alt="슬라이드 ${j+1}">`:""}
+        ${s.image?`<img src="${ctx.base||""}/api/photo/${esc(s.image)}" alt="슬라이드 ${j+1}">`:""}
         <textarea rows="2" aria-label="슬라이드 ${j+1} 내용" id="caption-${i}-${j}" maxlength="600" placeholder="${s.image?"이미지 설명 (선택)":"슬라이드 내용"}">${esc(s.body)}</textarea>
       </div>`).join("");
       slides.forEach((s,j)=>{
@@ -262,7 +262,7 @@ export async function manage(ctx){
           <label><input type="radio" value="choice" name="type-${i}" ${x.type==="choice"?"checked":""}>객관식</label></div>
         <label>질문<input id="prompt-${i}" value="${esc(x.prompt)}" maxlength="300" placeholder="질문을 입력하세요" required></label>
         <div class="attach">
-        ${x.image?`<img src="/api/photo/${esc(x.image)}" alt="문제 이미지 미리보기"><label>이미지 설명<input id="alt-${i}" value="${esc(x.alt)}" maxlength="160" placeholder="선택 사항"></label>`:""}
+        ${x.image?`<img src="${ctx.base||""}/api/photo/${esc(x.image)}" alt="문제 이미지 미리보기"><label>이미지 설명<input id="alt-${i}" value="${esc(x.alt)}" maxlength="160" placeholder="선택 사항"></label>`:""}
         <div class="tools"><input type="file" id="file-${i}" hidden accept="image/jpeg,image/png,image/webp">
         ${button("pick-"+i,x.image?"이미지 교체":"이미지 첨부")}${x.image?button("clear-"+i,"이미지 삭제","danger"):""}</div></div>
         ${x.type==="short"?`<label>인정할 정답<textarea id="keys-${i}" rows="3" required placeholder="한 줄에 한 개씩 입력하세요">${esc(x.keys.join("\n"))}</textarea></label>

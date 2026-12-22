@@ -1,4 +1,4 @@
-// Public play and same-origin device operations share one D1 database.
+// Public play and device operations share one D1 database.
 const PHONE = "https://adk090612.github.io";
 const SITE = "https://drhs-gd-quiz-2026.giftedwolf16.chatgpt.site";
 const hour = 3600000, retention = 7 * 24 * hour;
@@ -112,7 +112,7 @@ function publicExhibit({title,intro,label,details,spot,place,required,slides},in
 function kioskSet(q,station){
   const list=JSON.parse(q.missions);
   const index=list.findIndex(m=>m.stations.includes(station));
-  const questions=index===-1?[]:JSON.parse(q.questions).filter(x=>x.mission===index);
+  const questions=JSON.parse(q.questions).filter(x=>index===-1?x.mission==null:x.mission===index);
   return {index,display:list[index],questions};
 }
 function publicQuiz(q) {
@@ -165,12 +165,15 @@ export async function handleQuiz(request,env) {
   const reply=(data,status=200)=>Response.json(data,{headers,status});
   try {
     check(play || url.pathname==="/api/device","주소를 확인해 주세요.",404);
-    const phone=origin===PHONE;
-    check((play && phone) || origin===SITE || origin===url.origin || (!origin && play),"허용되지 않은 요청입니다.",403);
-    if(phone && play){
+    const pages=origin===PHONE;
+    const remoteKiosk=pages && request.headers.get("X-GD-Kiosk")==="1";
+    const phone=pages&&!remoteKiosk;
+    check((pages && (play || remoteKiosk || request.method==="OPTIONS")) || origin===SITE || origin===url.origin || (!origin && play),"허용되지 않은 요청입니다.",403);
+    if(pages){
+      headers.set("Access-Control-Allow-Credentials","true");
       headers.set("Access-Control-Allow-Origin",PHONE);
       headers.set("Access-Control-Allow-Methods","POST, OPTIONS");
-      headers.set("Access-Control-Allow-Headers","Content-Type");
+      headers.set("Access-Control-Allow-Headers","Content-Type, X-GD-Kiosk");
       headers.set("Access-Control-Max-Age","600");
     }
     if(request.method==="OPTIONS")return new Response(null,{status:204,headers});
@@ -202,9 +205,9 @@ export async function handleQuiz(request,env) {
       }
       return row;
     }
-    const cookieName=local?"gd_test":"__Host-gd_device";
+    const cookieName=remoteKiosk?"__Host-gd_pages":local?"gd_test":"__Host-gd_device";
     const cookie=(request.headers.get("cookie")||"").split(/;\s*/).find(x=>x.startsWith(cookieName+"="))?.slice(cookieName.length+1);
-    const setCookie=(v,seconds)=>headers.set("Set-Cookie",cookieName+"="+v+"; Path=/; HttpOnly; SameSite=Strict; Max-Age="+seconds+(local?"":"; Secure"));
+    const setCookie=(v,seconds)=>headers.set("Set-Cookie",cookieName+"="+v+"; Path=/; HttpOnly; "+(remoteKiosk?"SameSite=None; Partitioned":"SameSite=Strict")+"; Max-Age="+seconds+(local?"":"; Secure"));
     const token=!phone && cookie && /^[a-f0-9]{64}$/.test(cookie)?await digest(cookie):"";
     const account=token?await one("SELECT username,label,role,expires FROM accounts WHERE token=? AND expires>?",token,now):null;
     const requireRole=(...roles)=>{
@@ -270,11 +273,11 @@ export async function handleQuiz(request,env) {
         check(quiz.revision===b.revision,"퀴즈가 변경되었습니다. 처음 화면에서 다시 시작하세요.",409);
         const localSet=kiosk?kioskSet(quiz,station):null;
         if(kiosk){
-          check(localSet.questions.length>0,"이 전시물에는 등록된 문제가 없습니다.",409);
+          check(station && localSet.questions.length>0,"이 전시물에는 등록된 문제가 없습니다.",409);
           check(b.modified===quiz.modified,"전시 설정이 바뀌었습니다. 처음 화면에서 다시 시작하세요.",409);
         }
         const prompts=kiosk?JSON.stringify(localSet.questions):quiz.questions;
-        const quizTitle=kiosk?localSet.display.title:quiz.title;
+        const quizTitle=localSet?.display?.title??quiz.title;
         await limit("join",240,60000);
         for(let retry=0;!a&&retry<5;retry++){
           // Public badge numbers and private resume tickets are independent.
