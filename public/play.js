@@ -91,7 +91,9 @@ async function logout(){
 // Match drhs_kiosk: five logo taps to sign in, seven title taps to leave full screen.
 const root=document.documentElement;
 const fullElement=()=>document.fullscreenElement||document.webkitFullscreenElement;
+let resetQrTaps=()=>{};
 function fullLayout(active){
+  if(active!==root.classList.contains("immersive"))resetQrTaps();
   root.classList.toggle("immersive",active);
   if(active)window.scrollTo(0,0);
 }
@@ -140,10 +142,41 @@ function login(){
     <button type="submit" class="primary wide">로그인</button></form>`);
   submit($("#auth"),async d=>{const data=await staff("login",d);if(pagesKiosk&&!(await staff("session")).account)throw Error("로그인을 유지할 수 없습니다. 브라우저의 사이트 데이터 설정을 확인해 주세요.");account=data.account;home()});
 }
+function bindKioskQR(){
+  const tile=$("#enlargeStation");
+  let count=0,timer;
+  resetQrTaps=()=>{clearTimeout(timer);count=0};
+  tile.onclick=async()=>{
+    if(!root.classList.contains("immersive"))return qr();
+    clearTimeout(timer);
+    if(++count===5){
+      resetQrTaps();
+      await leave();
+      if(tile.isConnected&&!dialog.open)login();
+      return;
+    }
+    // Keep the QR still throughout a multi-tap gesture.
+    timer=setTimeout(()=>{
+      const single=count===1;
+      resetQrTaps();
+      if(single&&tile.isConnected&&!dialog.open)qr();
+    },count===1?550:1000);
+  };
+}
 function qr(){
+  resetQrTaps();
   modal("미션 및 선물 받기",'<canvas class="qr" id="largeCode" aria-label="참여 QR 코드"></canvas>');
   autoClose(dialog);
-  paint($("#largeCode"),visitURL(info.station,info.exhibit?.tag)).catch(e=>{dialog.close();notice(e.message)});
+  const code=$("#largeCode");
+  if(!phone&&root.classList.contains("immersive")){
+    code.style.touchAction="manipulation";
+    code.onclick=multiTap(5,1000,async()=>{
+      dialog.close();
+      await leave();
+      if(screen==="home"&&!dialog.open)login();
+    });
+  }
+  paint(code,visitURL(info.station,info.exhibit?.tag)).catch(e=>{if(code.isConnected){dialog.close();notice(e.message)}});
 }
 const passKey="gd-quiz-mobile-v2";
 function remember(value){
@@ -206,7 +239,7 @@ async function home(){
     if(!phone){
       set("fullMap",openMap);
       set("description",e=>showExhibit(e.currentTarget,exhibit));
-      set("enlargeStation",qr);paint($("#stationCode"),visitURL(quiz.station,exhibit?.tag)).catch(e=>notice(e.message));
+      bindKioskQR();paint($("#stationCode"),visitURL(quiz.station,exhibit?.tag)).catch(e=>notice(e.message));
     }
     set("begin",register);set("mobile",qr);
     const back=multiTap(7,1350,leave),auth=multiTap(5,1600,login);
